@@ -24,9 +24,12 @@
 # For more information about Monte Carlo Tree Search check out our web site at
 # www.mcts.ai
 
-from math import *
+import time
 import random
+import argparse
 import numpy as np
+from math import *
+from collections import defaultdict
 from improvements import grandfather_heuristic, weighted_move
 
 class GameState:
@@ -655,9 +658,11 @@ def uct_rave(root_state, iter_max, verbose=False):
 
         # Expand
         # if we can expand (i.e. state/node is non-terminal)
+        played_moves = []
         if len(node.untried_moves) > 0:
             m = random.choice(node.untried_moves)
             state.do_move(m)
+            played_moves.append(m) # will be used in rave
             node = node.add_child(m, state)  # add child and descend tree
 
         # Rollout - this can often be made orders of magnitude quicker using a
@@ -667,6 +672,7 @@ def uct_rave(root_state, iter_max, verbose=False):
     
         # Backpropagate
         # backpropagate from the expanded node and work back to the root node
+        result = state.get_result(node.player_just_moved)
         while node is not None:
             # state is terminal. update node with result from POV of
             # node.player_just_moved
@@ -694,6 +700,10 @@ def uct_play_game(max_iter_p1: int, max_iter_p2: int, save_games: dict):
     """
     # uncomment to play Othello on a square board of the given size
     state = OthelloState()
+
+    start_time = time.time()  # start of chrono
+    
+    
     # uncomment to play OXO
     # state = OXOState()
     # uncomment to play Nim with the given number of starting chips
@@ -709,23 +719,31 @@ def uct_play_game(max_iter_p1: int, max_iter_p2: int, save_games: dict):
             m = uct(root_state=state, iter_max=max_iter_p1, verbose=False)
         print("Best Move: " + str(m) + "\n")
         state.do_move(m)
+    
+    elapsed_time = time.time() - start_time  # end of chrono
+    
     if state.get_result(state.player_just_moved) == 1.0:
         print("Player " + str(state.player_just_moved) + " wins!")
-        save_games[max_iter_p1,max_iter_p2] = str(state.player_just_moved)
+        winner = str(state.player_just_moved)
     elif state.get_result(state.player_just_moved) == 0.0:
         print("Player " + str(3 - state.player_just_moved) + " wins!")
-        save_games[max_iter_p1,max_iter_p2] = str(state.player_just_moved)
+        winner = str(3 - state.player_just_moved)
     else:
         print("Nobody wins!")
-        save_games[max_iter_p1,max_iter_p2] = "nobody"
+        winner = "nobody"
+    
+    save_games[max_iter_p1,max_iter_p2] = {"winner": winner, "time": elapsed_time}
 
-def uct_play_game_gf():
+def uct_play_game_gf(max_iter_p1: int, max_iter_p2: int, save_games: dict):
     """
     Play a sample game between two uct players where each player gets a
     different number of uct iterations (= simulations = tree nodes).
     """
     # uncomment to play Othello on a square board of the given size
     state = OthelloState()
+
+    start_time = time.time()  # start of chrono
+
     # uncomment to play OXO
     # state = OXOState()
     # uncomment to play Nim with the given number of starting chips
@@ -741,14 +759,22 @@ def uct_play_game_gf():
             m = uct_grandfather(root_state=state, iter_max=100, verbose=False)
         print("Best Move: " + str(m) + "\n")
         state.do_move(m)
+
+    elapsed_time = time.time() - start_time  # end of chrono
+    
     if state.get_result(state.player_just_moved) == 1.0:
         print("Player " + str(state.player_just_moved) + " wins!")
+        winner = str(state.player_just_moved)
     elif state.get_result(state.player_just_moved) == 0.0:
         print("Player " + str(3 - state.player_just_moved) + " wins!")
+        winner = str(3 - state.player_just_moved)
     else:
         print("Nobody wins!")
+        winner = "nobody"
+    
+    save_games[max_iter_p1,max_iter_p2] = {"winner": winner, "time": elapsed_time}
 
-def uct_play_game_weights():
+def uct_play_game_weights(max_iter_p1: int, max_iter_p2: int, save_games: dict):
     """
     Play a sample game between two uct players where each player gets a
     different number of uct iterations (= simulations = tree nodes).
@@ -756,6 +782,9 @@ def uct_play_game_weights():
     # uncomment to play Othello on a square board of the given size
     state = OthelloState()
     weights = np.load('./othello_weights.npy')
+
+    start_time = time.time()  # start of chrono
+
 
     # uncomment to play OXO
     # state = OXOState()
@@ -766,26 +795,38 @@ def uct_play_game_weights():
         if state.player_just_moved == 1:
             # play with values for itermax and verbose = True
             # Player 2
-            m = uct_weights(root_state=state, iter_max=1000, weights, verbose=False)
+            m = uct_weights(root_state=state, iter_max=1000, weights=weights, verbose=False)
         else:
             # Player 1
-            m = uct_weights(root_state=state, iter_max=100, weights, verbose=False)
+            m = uct_weights(root_state=state, iter_max=100, weights=weights, verbose=False)
         print("Best Move: " + str(m) + "\n")
         state.do_move(m)
+
+    elapsed_time = time.time() - start_time  # end of chrono
+    
     if state.get_result(state.player_just_moved) == 1.0:
         print("Player " + str(state.player_just_moved) + " wins!")
+        winner = str(state.player_just_moved)
     elif state.get_result(state.player_just_moved) == 0.0:
         print("Player " + str(3 - state.player_just_moved) + " wins!")
+        winner = str(3 - state.player_just_moved)
     else:
         print("Nobody wins!")
+        winner = "nobody"
+    
+    save_games[max_iter_p1,max_iter_p2] = {"winner": winner, "time": elapsed_time}
 
-def uct_play_game_rave():
+def uct_play_game_rave(max_iter_p1: int, max_iter_p2: int, save_games: dict):
     """
     Play a sample game between two uct players where each player gets a
     different number of uct iterations (= simulations = tree nodes).
     """
     # uncomment to play Othello on a square board of the given size
     state = OthelloState()
+
+    start_time = time.time()  # start of chrono
+
+
     # uncomment to play OXO
     # state = OXOState()
     # uncomment to play Nim with the given number of starting chips
@@ -801,40 +842,88 @@ def uct_play_game_rave():
             m = uct_rave(root_state=state, iter_max=100, verbose=False)
         print("Best Move: " + str(m) + "\n")
         state.do_move(m)
+
+    elapsed_time = time.time() - start_time  # end of chrono
+    
     if state.get_result(state.player_just_moved) == 1.0:
         print("Player " + str(state.player_just_moved) + " wins!")
+        winner = str(state.player_just_moved)
     elif state.get_result(state.player_just_moved) == 0.0:
         print("Player " + str(3 - state.player_just_moved) + " wins!")
+        winner = str(3 - state.player_just_moved)
     else:
         print("Nobody wins!")
+        winner = "nobody"
+    
+    save_games[max_iter_p1,max_iter_p2] = {"winner": winner, "time": elapsed_time}
 
 
 if __name__ == "__main__":
     """ Play a single game to the end using uct for both players. 
     """
+    parser = argparse.ArgumentParser(description="Play MCTS games with different strategies.")
+    parser.add_argument(
+        "-m", "--mode",
+        type=str,
+        choices=["classic", "gf", "weight", "rave"],
+        required=True,
+        help="Which UCT variant to run"
+    )
+    args = parser.parse_args()
+
     ####################################################
     ######################### Q1 #######################
     ####################################################
     
-    # save_games = {}
-    # list_max_iter_p1 = [10, 30, 50, 100, 1000, 500] 
-    # list_max_iter_p2 = [10, 30, 50, 100, 1000, 500]
-    # for max_iter_p1 in list_max_iter_p1:
-    #     for max_iter_p2 in list_max_iter_p2:
-    #         uct_play_game(max_iter_p1=max_iter_p1, max_iter_p2=max_iter_p2, save_games=save_games)
-    # print(save_games)
-    # with open('./games_stats.txt', 'w') as f:
-    #     f.write(str(save_games))
+    if args.mode == "classic":
+        save_games = {}
+        list_max_iter_p1 = [10, 30, 50, 100, 1000, 500] 
+        list_max_iter_p2 = [10, 30, 50, 100, 1000, 500]
+        for max_iter_p1 in list_max_iter_p1:
+            for max_iter_p2 in list_max_iter_p2:
+                uct_play_game(max_iter_p1=max_iter_p1, max_iter_p2=max_iter_p2, save_games=save_games)
+        print(save_games)
+        with open('./games_stats.txt', 'w') as f:
+            f.write(str(save_games))
    
     ####################################################
     ######################### Q2 #######################
     ####################################################
     
     ##### Grandfather Heuristic
-    uct_play_game_gf()
+    elif args.mode == "gf":
+        save_games_gf = {}
+        list_max_iter_p1 = [10, 30, 50, 100, 1000, 500] 
+        list_max_iter_p2 = [10, 30, 50, 100, 1000, 500]
+        for max_iter_p1 in list_max_iter_p1:
+            for max_iter_p2 in list_max_iter_p2:
+                uct_play_game_gf(max_iter_p1=max_iter_p1, max_iter_p2=max_iter_p2, save_games=save_games_gf)
+        print(save_games_gf)
+        with open('./games_stats_gf.txt', 'w') as f:
+            f.write(str(save_games_gf))
 
     ##### Weighted Moves
-    uct_play_game_weights()
+    elif args.mode == "weight":
+        save_games_weights = {}
+        list_max_iter_p1 = [10, 30, 50, 100, 1000, 500] 
+        list_max_iter_p2 = [10, 30, 50, 100, 1000, 500]
+        for max_iter_p1 in list_max_iter_p1:
+            for max_iter_p2 in list_max_iter_p2:
+                uct_play_game_weights(max_iter_p1=max_iter_p1, max_iter_p2=max_iter_p2, save_games=save_games_weights)
+        print(save_games_weights)
+        with open('./games_stats_weights.txt', 'w') as f:
+            f.write(str(save_games_weights))
     
     ##### RAVE Backpropagation
-    uct_play_game_rave()
+    elif args.mode == "rave":
+        save_games_rave = {}
+        list_max_iter_p1 = [10, 30, 50, 100, 1000, 500] 
+        list_max_iter_p2 = [10, 30, 50, 100, 1000, 500]
+        for max_iter_p1 in list_max_iter_p1:
+            for max_iter_p2 in list_max_iter_p2:
+                uct_play_game_rave(max_iter_p1=max_iter_p1, max_iter_p2=max_iter_p2, save_games=save_games_rave)
+        print(save_games_rave)
+        with open('./games_stats_rave.txt', 'w') as f:
+            f.write(str(save_games_rave))
+   
+   
