@@ -387,6 +387,93 @@ class Node:
             s += str(c) + "\n"
         return s
 
+class Node_RAVE:
+    """
+    A node in the game tree. Note wins is always from the viewpoint of
+    player_just_moved. Crashes if state not specified.
+    """
+    def __init__(self, move=None, parent=None, state=None):
+        # the move that got us to this node - "None" for the root node
+        self.move = move
+        self.parentNode = parent  # "None" for the root node
+        self.childNodes = []
+        self.wins = 0
+        self.visits = 0
+
+        #rave.BEGIN
+        self.rave_wins = defaultdict(float)
+        self.rave_visits = defaultdict(int)
+        #rave.END
+
+        self.untried_moves = state.get_moves()  # future child nodes
+        # the only part of the state that the Node needs later
+        self.player_just_moved = state.player_just_moved
+        
+    def uct_select_child(self, k=300):
+        best_value = -1e9
+        best_child = None
+
+        for c in self.childNodes:
+            # MCTS value
+            Q = c.wins / c.visits
+
+            # rave value (si existe)
+            if self.rave_visits[c.move] > 0:
+                Q_rave = self.rave_wins[c.move] / self.rave_visits[c.move]
+            else:
+                Q_rave = 0
+
+            beta = self.rave_visits[c.move] / (
+                c.visits + self.rave_visits[c.move] + k
+            )
+
+            value = (
+                (1 - beta) * Q
+                + beta * Q_rave
+                + sqrt(2 * log(self.visits) / c.visits)
+            )
+
+            if value > best_value:
+                best_value = value
+                best_child = c
+
+        return best_child
+
+
+
+    def add_child(self, m, s):
+        """ Remove m from untriedMoves and add a new child node for this move.
+            Return the added child node
+        """
+        n = Node_RAVE(move=m, parent=self, state=s)
+        self.untried_moves.remove(m)
+        self.childNodes.append(n)
+        return n
+    
+    def update(self, result):
+        """
+        update this node - one additional visit and result additional wins.
+        result must be from the viewpoint of player_just_moved.
+        """
+        self.visits += 1
+        self.wins += result
+
+    def __repr__(self):
+        return "[M:" + str(self.move) + " W/V:" + str(self.wins) + "/" \
+               + str(self.visits) + " U:" + str(self.untried_moves) + "]"
+
+    def tree_to_string(self, indent):
+        s = _indent_string(indent) + str(self)
+        for c in self.childNodes:
+            s += c.tree_to_string(indent + 1)
+        return s
+
+    def children_to_string(self):
+        s = ""
+        for c in self.childNodes:
+            s += str(c) + "\n"
+        return s
+
 
 def _indent_string(indent):
     s = "\n"
@@ -442,7 +529,6 @@ def uct(root_state, iter_max, verbose=False):
         print(rootnode.children_to_string())
     # return the move that was most visited
     return sorted(rootnode.childNodes, key=lambda c: c.visits)[-1].move
-
 
 def uct_grandfather(root_state, iter_max, verbose=False):
     """
@@ -547,6 +633,60 @@ def uct_weights(root_state, iter_max, weights, verbose=False):
     # return the move that was most visited
     return sorted(rootnode.childNodes, key=lambda c: c.visits)[-1].move
 
+def uct_rave(root_state, iter_max, verbose=False):
+    """
+    Conduct a uct search for itermax iterations starting from rootstate.
+    Return the best move from the rootstate.
+    Assumes 2 alternating players (player 1 starts), with game results in the
+    range [0.0, 1.0].
+    """
+
+    rootnode = Node_RAVE(state=root_state)
+
+    for i in range(iter_max):
+        node = rootnode
+        state = root_state.clone()
+
+        # Select
+        # node is fully expanded and non-terminal
+        while node.untried_moves == [] and node.childNodes != []:
+            node = node.uct_select_child()
+            state.do_move(node.move)
+
+        # Expand
+        # if we can expand (i.e. state/node is non-terminal)
+        if len(node.untried_moves) > 0:
+            m = random.choice(node.untried_moves)
+            state.do_move(m)
+            node = node.add_child(m, state)  # add child and descend tree
+
+        # Rollout - this can often be made orders of magnitude quicker using a
+        # state.GetRandomMove() function
+        while len(state.get_moves()) > 0:  # while state is non-terminal
+            state.do_move(random.choice(state.get_moves()))
+    
+        # Backpropagate
+        # backpropagate from the expanded node and work back to the root node
+        while node is not None:
+            # state is terminal. update node with result from POV of
+            # node.player_just_moved
+            node.visits += 1
+            node.wins += result
+
+            for m in played_moves:
+                node.rave_visits[m] += 1
+                node.rave_wins[m] += result
+
+            node = node.parentNode
+
+    # Output some information about the tree - can be omitted
+    if verbose:
+        print(rootnode.tree_to_string(0))
+    else: 
+        print(rootnode.children_to_string())
+    # return the move that was most visited
+    return sorted(rootnode.childNodes, key=lambda c: c.visits)[-1].move
+
 def uct_play_game(max_iter_p1: int, max_iter_p2: int, save_games: dict):
     """
     Play a sample game between two uct players where each player gets a
@@ -554,7 +694,6 @@ def uct_play_game(max_iter_p1: int, max_iter_p2: int, save_games: dict):
     """
     # uncomment to play Othello on a square board of the given size
     state = OthelloState()
-    weights = np.load('./othello_weights.npy')
     # uncomment to play OXO
     # state = OXOState()
     # uncomment to play Nim with the given number of starting chips
@@ -580,7 +719,7 @@ def uct_play_game(max_iter_p1: int, max_iter_p2: int, save_games: dict):
         print("Nobody wins!")
         save_games[max_iter_p1,max_iter_p2] = "nobody"
 
-def uct_play_game_better():
+def uct_play_game_gf():
     """
     Play a sample game between two uct players where each player gets a
     different number of uct iterations (= simulations = tree nodes).
@@ -596,10 +735,10 @@ def uct_play_game_better():
         if state.player_just_moved == 1:
             # play with values for itermax and verbose = True
             # Player 2
-            m = uct_weights(root_state=state, iter_max=1000, verbose=False)
+            m = uct_grandfather(root_state=state, iter_max=1000, verbose=False)
         else:
             # Player 1
-            m = uct_weights(root_state=state, iter_max=100, verbose=False)
+            m = uct_grandfather(root_state=state, iter_max=100, verbose=False)
         print("Best Move: " + str(m) + "\n")
         state.do_move(m)
     if state.get_result(state.player_just_moved) == 1.0:
@@ -609,6 +748,65 @@ def uct_play_game_better():
     else:
         print("Nobody wins!")
 
+def uct_play_game_weights():
+    """
+    Play a sample game between two uct players where each player gets a
+    different number of uct iterations (= simulations = tree nodes).
+    """
+    # uncomment to play Othello on a square board of the given size
+    state = OthelloState()
+    weights = np.load('./othello_weights.npy')
+
+    # uncomment to play OXO
+    # state = OXOState()
+    # uncomment to play Nim with the given number of starting chips
+    # state = NimState(15)
+    while len(state.get_moves()) > 0:
+        print(state)
+        if state.player_just_moved == 1:
+            # play with values for itermax and verbose = True
+            # Player 2
+            m = uct_weights(root_state=state, iter_max=1000, weights, verbose=False)
+        else:
+            # Player 1
+            m = uct_weights(root_state=state, iter_max=100, weights, verbose=False)
+        print("Best Move: " + str(m) + "\n")
+        state.do_move(m)
+    if state.get_result(state.player_just_moved) == 1.0:
+        print("Player " + str(state.player_just_moved) + " wins!")
+    elif state.get_result(state.player_just_moved) == 0.0:
+        print("Player " + str(3 - state.player_just_moved) + " wins!")
+    else:
+        print("Nobody wins!")
+
+def uct_play_game_rave():
+    """
+    Play a sample game between two uct players where each player gets a
+    different number of uct iterations (= simulations = tree nodes).
+    """
+    # uncomment to play Othello on a square board of the given size
+    state = OthelloState()
+    # uncomment to play OXO
+    # state = OXOState()
+    # uncomment to play Nim with the given number of starting chips
+    # state = NimState(15)
+    while len(state.get_moves()) > 0:
+        print(state)
+        if state.player_just_moved == 1:
+            # play with values for itermax and verbose = True
+            # Player 2
+            m = uct_rave(root_state=state, iter_max=1000, verbose=False)
+        else:
+            # Player 1
+            m = uct_rave(root_state=state, iter_max=100, verbose=False)
+        print("Best Move: " + str(m) + "\n")
+        state.do_move(m)
+    if state.get_result(state.player_just_moved) == 1.0:
+        print("Player " + str(state.player_just_moved) + " wins!")
+    elif state.get_result(state.player_just_moved) == 0.0:
+        print("Player " + str(3 - state.player_just_moved) + " wins!")
+    else:
+        print("Nobody wins!")
 
 
 if __name__ == "__main__":
@@ -633,3 +831,10 @@ if __name__ == "__main__":
     ####################################################
     
     ##### Grandfather Heuristic
+    uct_play_game_gf()
+
+    ##### Weighted Moves
+    uct_play_game_weights()
+    
+    ##### RAVE Backpropagation
+    uct_play_game_rave()
