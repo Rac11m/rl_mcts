@@ -1,3 +1,5 @@
+import numpy as np
+import random
 def grandfather_heuristic(state, move):
     """
     On simule le coup et on regarde le gain immédiat.
